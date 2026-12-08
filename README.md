@@ -21,7 +21,7 @@ and writes a review dossier in which every finding points to an exact, machine-v
 | Model | `gemini-3.7-flash` (fallbacks `gemini-3.6-flash`, `gemini-3.5-flash` only if it is overloaded) |
 | Command | `python run.py <paper folder> --out output` for one paper, or `python run.py --collection <folder with one sub-folder per paper> --out output` for a collection |
 | Main output | `output/report.html` (all dossiers) + one `.md`/`.json` dossier per paper + `collection_summary.md` |
-| Measured time / cost | ≈ 45–65 s and ≈ USD 0.11–0.15 per paper when a collection is reviewed in parallel (3.8–5.4 min and ≈ USD 0.55–0.75 for the 5-paper starter collection) |
+| Measured time / cost | ≈ 66 s and ≈ USD 0.18 per paper when a collection is reviewed in parallel (5.5 min and USD 0.91 for the 5-paper starter collection; see Run details) |
 
 **Rules 5a–5b.** The only evidence the system uses is the files in each paper's folder; it never searches the web.
 It does not use other people's assessments as findings: an author correction supplied in the folder is shown only
@@ -111,26 +111,27 @@ model + prompt), so re-runs are reproducible and free.
 
 ## Run details
 
-Measured on the starter collection (5 papers, 38 files), clean run without cache, MacBook Pro, Python 3.9:
+Reference run: starter collection (5 papers, 38 files), clean run without cache, MacBook Pro, Python 3.9,
+7 December 2026.
 
 | Item | Value |
 |---|---|
 | Main model | `gemini-3.7-flash` (Google Gemini API, paid tier) |
-| Fallback models | `gemini-3.6-flash`, `gemini-3.5-flash` (used only when the main model is overloaded; 0–1 of ~20 calls per run) |
-| Model calls per collection | 18–21 (≈4 per paper + 1 collection summary) |
-| Tokens per collection | ≈424,000–553,000 input / ≈46,000 output |
-| Time per collection | **3.8–5.4 min** (226–325 s wall time in the last two clean runs; papers are reviewed in parallel) |
-| Time per paper | **≈ 45–65 s** |
-| Cost per collection | **≈ USD 0.55–0.75** at Google's listed price for `gemini-3.7-flash` (USD 0.75 / 3.75 per million input / output tokens through 31 Dec 2026), including the model's internal "thinking" tokens, which are billed as output |
-| Cost per paper | **≈ USD 0.11–0.15** |
+| Fallback models | `gemini-3.6-flash`, `gemini-3.5-flash` (used only when the main model is overloaded; 0 of 22 calls in this run) |
+| Model calls | 22 (≈4 per paper + 1 collection summary) |
+| Tokens | 566,791 input / 129,984 output, of which 78,721 are the model's internal "thinking" tokens (billed as output) |
+| Time per collection | **5.5 min** (332 s wall time; papers are reviewed in parallel) |
+| Time per paper | **≈ 66 s** (single papers take 2–5 min of model time each; they overlap when run as a collection) |
+| Cost per collection | **≈ USD 0.91** at Google's listed price for `gemini-3.7-flash` (USD 0.75 / 3.75 per million input / output tokens through 31 Dec 2026) |
+| Cost per paper | **≈ USD 0.18** |
 | Hardware | Any laptop; no GPU needed |
 
-Time depends mostly on the provider's load: during an overload episode the same collection took 10.5 min before
-the automatic fallback models were added, and in another run a single stalled call took 6 min (8.3 min in total);
-since then every call is capped at 4 min and then retried or sent to a fallback model. `collection_summary.json → run` records the exact models, calls, tokens (including thinking tokens),
-wall time and estimated cost of every run. Early versions of the system counted only visible output tokens and
-under-estimated cost by roughly a quarter; comparing with the actual billing of our account revealed it and the
-accounting was fixed.
+Across our seven clean test runs the collection took 3.8 to 8.7 minutes, depending mostly on the provider's load.
+During an overload episode it took 10.5 min before the automatic fallback models were added, and in another run a
+single stalled call took 6 min; since then every call is capped at 4 min and then retried or sent to a fallback
+model. `collection_summary.json → run` records the exact models, calls, tokens (including thinking tokens), wall time
+and estimated cost of every run. Early versions of the system counted only visible output tokens and under-estimated
+cost; comparing with the actual billing of our account revealed it and the accounting was fixed.
 
 ## Documented failure: footnote rows counted as patients
 
