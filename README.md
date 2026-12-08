@@ -21,7 +21,7 @@ and writes a review dossier in which every finding points to an exact, machine-v
 | Model | `gemini-3.7-flash` (fallbacks `gemini-3.6-flash`, `gemini-3.5-flash` only if it is overloaded) |
 | Command | `python run.py <paper folder> --out output` for one paper, or `python run.py --collection <folder with one sub-folder per paper> --out output` for a collection |
 | Main output | `output/report.html` (all dossiers) + one `.md`/`.json` dossier per paper + `collection_summary.md` |
-| Measured time / cost | ≈ 66 s and ≈ USD 0.18 per paper when a collection is reviewed in parallel (5.5 min and USD 0.91 for the 5-paper starter collection; see Run details) |
+| Measured time / cost | One paper on its own: 2–5 min (median 3.6 min), ≈ USD 0.18. A collection runs papers in parallel: 5.5 min and USD 0.91 for the 5-paper starter collection (see Run details) |
 
 **Rules 5a–5b.** The only evidence the system uses is the files in each paper's folder; it never searches the web.
 It does not use other people's assessments as findings: an author correction supplied in the folder is shown only
@@ -121,7 +121,7 @@ Reference run: starter collection (5 papers, 38 files), clean run without cache,
 | Model calls | 22 (≈4 per paper + 1 collection summary) |
 | Tokens | 566,791 input / 129,984 output, of which 78,721 are the model's internal "thinking" tokens (billed as output) |
 | Time per collection | **5.5 min** (332 s wall time; papers are reviewed in parallel) |
-| Time per paper | **≈ 66 s** (single papers take 2–5 min of model time each; they overlap when run as a collection) |
+| Time per paper | **2–5 min (median 3.6 min) when one paper is reviewed on its own**; ≈ 66 s per paper when a collection is reviewed, because papers run in parallel |
 | Cost per collection | **≈ USD 0.91** at Google's listed price for `gemini-3.7-flash` (USD 0.75 / 3.75 per million input / output tokens through 31 Dec 2026) |
 | Cost per paper | **≈ USD 0.18** |
 | Hardware | Any laptop; no GPU needed |
