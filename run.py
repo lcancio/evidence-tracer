@@ -14,6 +14,7 @@ import os
 import platform
 import sys
 import threading
+import warnings
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -56,6 +57,7 @@ def default_provider() -> str:
 
 
 def main() -> int:
+    warnings.filterwarnings("ignore")      # library notices (old Python, Excel styles) are not useful to the user
     load_dotenv()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("folder", nargs="?", type=Path, help="a paper folder, or a collection folder (one sub-folder per paper)")
@@ -68,6 +70,8 @@ def main() -> int:
     ap.add_argument("--workers", type=int, default=5, help="papers reviewed in parallel")
     ap.add_argument("--no-cache", action="store_true", help="ignore cached model answers")
     ap.add_argument("--offline", action="store_true", help="run without a model (fallback dossiers only)")
+    ap.add_argument("--no-fetch", action="store_true",
+                    help="do not download open resources that the paper cites (rule 5a-ii); they are still listed")
     args = ap.parse_args()
 
     args.collection = args.collection or args.folder
@@ -93,7 +97,8 @@ def main() -> int:
     # table fingerprints (for shared-data detection) are computed in the background while papers are reviewed
     with ThreadPoolExecutor(max_workers=2) as bg, ThreadPoolExecutor(max_workers=max(1, args.workers)) as pool:
         fp_jobs = {p.paper_id: bg.submit(_table_fingerprints, p) for p in papers}
-        reviews = list(pool.map(lambda p: safe_review(p, llm, log), papers))
+        cited_root = None if args.no_fetch else (args.out / "_cited")
+        reviews = list(pool.map(lambda p: safe_review(p, llm, log, cited_root), papers))
         fps = {}
         for pid, job in fp_jobs.items():
             try:

@@ -61,8 +61,14 @@ class Paper:
     tables: list[Table] = field(default_factory=list)
     texts: list[TextFile] = field(default_factory=list)
     unreadable: list[dict] = field(default_factory=list)
+    extra_root: Path | None = None                   # where resources cited by the paper were downloaded
 
     # ---- helpers used by other modules ----
+    def path(self, rel: str) -> Path:
+        """Real location of a file: 'cited/...' files live in extra_root, everything else in the paper folder."""
+        if rel.startswith("cited/") and self.extra_root is not None:
+            return self.extra_root / rel[len("cited/"):]
+        return self.root / rel
     def pdf_files(self):
         return sorted({p.file for p in self.pages})
 
@@ -149,34 +155,46 @@ def _read_docx(path: Path, rel: str) -> TextFile:
     return TextFile(rel, "text", lines)
 
 
+def _add_file(paper: Paper, path: Path, rel: str) -> None:
+    paper.files[rel] = sha256(path)
+    ext = path.suffix.lower()
+    try:
+        if ext in PDF_EXT:
+            paper.pages.extend(_read_pdf(path, rel))
+        elif ext in TABLE_EXT:
+            paper.tables.extend(_read_tables(path, rel))
+        elif ext in RDATA_EXT:
+            paper.tables.extend(_read_rdata(path, rel))
+        elif ext in DOCX_EXT:
+            paper.texts.append(_read_docx(path, rel))
+        elif ext in IMAGE_EXT:
+            paper.unreadable.append({"file": rel, "reason": "image file (figures are not analysed; captions in the PDF are)"})
+        elif ext in CODE_EXT:
+            paper.texts.append(_read_text(path, rel, "code"))
+        elif ext in TEXT_EXT and path.stat().st_size < 2_000_000:
+            paper.texts.append(_read_text(path, rel, "text"))
+        else:
+            paper.unreadable.append({"file": rel, "reason": f"unsupported type '{ext}'"})
+    except Exception as exc:  # never crash on one bad file
+        paper.unreadable.append({"file": rel, "reason": f"{type(exc).__name__}: {exc}"[:300]})
+
+
 def load_paper(folder: Path) -> Paper:
     paper = Paper(folder.name, folder)
     for path in sorted(p for p in folder.rglob("*") if p.is_file()):
         rel = path.relative_to(folder).as_posix()
         if any(part.startswith(".") for part in path.relative_to(folder).parts):
             continue
-        paper.files[rel] = sha256(path)
-        ext = path.suffix.lower()
-        try:
-            if ext in PDF_EXT:
-                paper.pages.extend(_read_pdf(path, rel))
-            elif ext in TABLE_EXT:
-                paper.tables.extend(_read_tables(path, rel))
-            elif ext in RDATA_EXT:
-                paper.tables.extend(_read_rdata(path, rel))
-            elif ext in DOCX_EXT:
-                paper.texts.append(_read_docx(path, rel))
-            elif ext in IMAGE_EXT:
-                paper.unreadable.append({"file": rel, "reason": "image file (figures are not analysed; captions in the PDF are)"})
-            elif ext in CODE_EXT:
-                paper.texts.append(_read_text(path, rel, "code"))
-            elif ext in TEXT_EXT and path.stat().st_size < 2_000_000:
-                paper.texts.append(_read_text(path, rel, "text"))
-            else:
-                paper.unreadable.append({"file": rel, "reason": f"unsupported type '{ext}'"})
-        except Exception as exc:  # never crash on one bad file
-            paper.unreadable.append({"file": rel, "reason": f"{type(exc).__name__}: {exc}"[:300]})
+        _add_file(paper, path, rel)
     return paper
+
+
+def add_cited_files(paper: Paper, rels: list[str]) -> None:
+    """Make downloaded resources ('cited/...') part of the paper's evidence."""
+    for rel in rels:
+        path = paper.path(rel)
+        if path.is_file() and rel not in paper.files:
+            _add_file(paper, path, rel)
 
 
 def _is_paper(d: Path) -> bool:

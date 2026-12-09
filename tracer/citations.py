@@ -102,7 +102,7 @@ def _load_table(path: str, sheet: str | None) -> pd.DataFrame:
 def _verify_table(paper: Paper, c: dict, file: str) -> dict:
     sheet = c.get("sheet")
     try:
-        df = _load_table(str(paper.root / file), sheet)
+        df = _load_table(str(paper.path(file)), sheet)
     except Exception as exc:
         return {**c, "status": "rejected", "reason": f"table unreadable: {exc}"[:200]}
     value = c.get("value") or c.get("quote")

@@ -77,6 +77,14 @@ def paper_markdown(r: dict) -> str:
         for x in r.get("not_verified", []):
             L.append(f"- {x.get('text')}" + (cites_md(x.get("citations"), "    ") if x.get("citations") else ""))
 
+    res = r.get("cited_resources") or []
+    L.append("\n**Resources cited by the paper** (data and code outside the folder, rule 5a-ii)")
+    if not res:
+        L.append("- None found: the paper and its folder cite no data or code repositories.")
+    for x in res:
+        files = f" Downloaded: {', '.join(f'`{f}`' for f in x['files'][:8])}." if x.get("files") else ""
+        L.append(f"- **{x['type']} {x['id']}**: {x['description']}. Status: {x['status']}"
+                 + (f" ({x['note']})" if x.get("note") else "") + f".{files}" + cites_md(x.get("citations"), "    "))
     L += ["", "## 5. Reporting gaps", "### 5a. Documented problems"]
     probs = r.get("documented_problems", [])
     L += [f"- **[{p.get('severity', '')}]** {p.get('text')}{cites_md(p.get('citations'), '    ')}" for p in probs] \

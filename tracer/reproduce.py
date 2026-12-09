@@ -22,6 +22,14 @@ warnings.filterwarnings("ignore")
 import numpy as np
 import pandas as pd
 DATA_DIR = Path(sys.argv[1])
+CITED_DIR = Path(sys.argv[2]) if len(sys.argv) > 2 and sys.argv[2] else None
+
+
+def _path(file):
+    """'cited/...' = resources the paper cites, downloaded for this review; anything else = the paper folder."""
+    if str(file).startswith("cited/") and CITED_DIR is not None:
+        return CITED_DIR / str(file)[len("cited/"):]
+    return DATA_DIR / file
 
 _NOTE_START = ("*", "†", "‡", "§", "¶", "#", "note", "notes", "source", "abbreviation", "abbreviations", "legend")
 
@@ -88,7 +96,7 @@ def load(file, sheet=None, header=0, clean=True, **kw):
 
 
 def _load(file, sheet=None, header=0, **kw):
-    p = DATA_DIR / file
+    p = _path(file)
     ext = p.suffix.lower()
     if ext in (".csv", ".tsv", ".tab"):
         return pd.read_csv(p, header=header, sep="," if ext == ".csv" else "\t", **kw)
@@ -170,13 +178,14 @@ def _is_empty(x) -> bool:
     return False
 
 
-def run_check(code: str, data_dir: Path) -> dict:
+def run_check(code: str, data_dir: Path, cited_dir: Path | None = None) -> dict:
     program = HARNESS.replace("__CODE__", textwrap.dedent(code))
     with tempfile.TemporaryDirectory() as tmp:
         script = Path(tmp) / "check.py"
         script.write_text(program)
         try:
-            proc = subprocess.run([sys.executable, "-I", str(script), str(data_dir.resolve())],
+            proc = subprocess.run([sys.executable, "-I", str(script), str(data_dir.resolve()),
+                                   str(cited_dir.resolve()) if cited_dir else ""],
                                   cwd=tmp, capture_output=True, text=True, timeout=TIMEOUT_S)
         except subprocess.TimeoutExpired:
             return {"status": "error", "error": f"timed out after {TIMEOUT_S}s"}
@@ -207,10 +216,10 @@ def run_check(code: str, data_dir: Path) -> dict:
     return {"status": "error", "error": "\n".join(err[-6:])[:1500]}
 
 
-def run_checks(checks: list[dict], data_dir: Path, workers: int = 4) -> list[dict]:
+def run_checks(checks: list[dict], data_dir: Path, workers: int = 4, cited_dir: Path | None = None) -> list[dict]:
     def one(check):
         code = check.get("code") or ""
-        outcome = run_check(code, data_dir) if code.strip() else {"status": "error", "error": "no code"}
+        outcome = run_check(code, data_dir, cited_dir) if code.strip() else {"status": "error", "error": "no code"}
         return {**check, **outcome}
     with ThreadPoolExecutor(max_workers=workers) as pool:
         return list(pool.map(one, checks))

@@ -57,6 +57,9 @@ PLAN = """PAPER FOLDER: {paper_id}
 === CODE AND DOCUMENTATION FILES ===
 {texts}
 
+=== RESOURCES THE PAPER CITES (data/code repositories; downloaded files are under "cited/...") ===
+{resources}
+
 === MAIN PAPER (for the numbers the authors report) ===
 {paper_text}
 
@@ -91,10 +94,14 @@ Code contract (Python 3, runs in a sandbox, no network):
   * Prefer `load(file, sheet, header=<row index of the column names>)`: it removes empty rows and footnote rows
     (a single text cell such as "*Coordinates refer to...") automatically. With header=None only the notes
     after the last data row are removed; exclude any other title, blank or footnote rows yourself.
+  * Report how many units your computation covered (rows, individuals, samples) in result["detail"], and compare
+    it with the number the claim refers to (e.g. 47 individuals in the table vs 48 in the paper).
   * Compare at the authors' precision: a value reported as 75% matches 74.7%; frequencies reported to two
     decimals may sum to 0.99 or 1.01 because of rounding, which is NOT a discrepancy.
 
-Also list main claims that cannot be checked with the supplied files, and why
+Files downloaded from resources the paper cites can be read like any other file, e.g. load("cited/<path>").
+Also list main claims that cannot be checked with the supplied files, and why (name the cited resource when the
+data sit in one that could not be obtained, e.g. a controlled-access dbGaP study)
 (e.g. participant-level data under controlled access, raw sequencing data not supplied).
 
 {citation_spec}
@@ -129,6 +136,9 @@ ASSESS = """PAPER FOLDER: {paper_id}
 === CODE AND DOCUMENTATION FILES ===
 {texts}
 
+=== RESOURCES THE PAPER CITES ===
+{resources}
+
 === CLAIMS ===
 {claims}
 
@@ -145,7 +155,11 @@ must come from your own comparison of the paper, its tables, data and code.
      available, our checks) confirms the claim, including its numbers.
    - "Contradicted": the evidence disagrees with the claim or a material part of it (e.g. our recomputation
      gives a different value, numbers conflict between sections, the data do not support the stated effect).
-   - "Cannot be assessed": the evidence needed is not in the supplied material, or it is mixed/insufficient.
+   - "Cannot be assessed": the evidence needed is not in the supplied material, or it is mixed/insufficient
+     (when it sits in a cited resource that could not be obtained, e.g. controlled access, name that resource).
+   If a recomputation covers fewer units than the claim (e.g. a supplementary table lists 47 of the 48
+   individuals), a different total is NOT a contradiction: report the incomplete table under
+   missing_information and use "Cannot be assessed" for that number unless other evidence settles it.
    There is no "partial" verdict: if the core of the claim is confirmed but a detail differs, choose by whether
    the difference is material, and explain the nuance in the rationale (e.g. "Verified; the abstract rounds
    89.6 % to 90 %"). State the basis: "reproduced from data", "consistent with reported results only", or

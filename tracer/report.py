@@ -84,6 +84,17 @@ def paper_html(r: dict) -> str:
 
     corrections = [{"text": c.get("text") or "", "citations": c.get("citations")} for c in r.get("corrections", [])]
     errs = f'<p class="warnbox">{e(" | ".join(r["errors"]))}</p>' if r.get("errors") else ""
+    res = r.get("cited_resources") or []
+    status_cls = {"downloaded": "ok", "not downloadable": "bad", "download failed": "warn", "listed": "na",
+                  "skipped": "na", "no data or code files found": "na"}
+    resources_html = ("<table><thead><tr><th>Resource</th><th>What it is</th><th>Status</th><th>Cited at</th></tr></thead><tbody>"
+        + "".join(f"<tr><td><b>{e(x['type'])}</b><br><code>{e(x['id'])}</code></td><td>{e(x['description'])}"
+                  + (f"<br><span class='muted'>{e(', '.join(x['files'][:6]))}</span>" if x.get('files') else "")
+                  + f"</td><td><span class='chip {status_cls.get(x['status'], 'na')}'>{e(x['status'])}</span>"
+                  + (f"<br><span class='muted'>{e(x.get('note'))}</span>" if x.get('note') else "")
+                  + f"</td><td>{cites_html(x.get('citations'))}</td></tr>" for x in res)
+        + "</tbody></table>") if res else '<p class="muted">None found: the paper and its folder cite no data or code repositories.</p>'
+
     qs = "".join(f"<li>{e(q)}</li>" for q in r.get("questions", [])) or "<li class='muted'>None.</li>"
     return f"""
 <section class="paper" id="p-{e(r['paper_id'])}">
@@ -97,6 +108,7 @@ def paper_html(r: dict) -> str:
   <h3>2–3 · Main claims and evidence check</h3>{''.join(rows) or '<p class="muted">No claims.</p>'}
   <h3>4 · Data and code check</h3>{checks_html}
   {('<h4>Not verifiable with the supplied material</h4><ul>' + nr + '</ul>') if nr else ''}
+  <h4>Resources cited by the paper (data and code outside the folder)</h4>{resources_html}
   <h3>5a · Documented problems</h3>{items(r.get('documented_problems', []), sev=True)}
   {('<p class="muted">Context, not a finding of this review: author corrections supplied in the folder, used only to identify the final reported values.</p>' + items(corrections)) if corrections else ''}
   <h3>5b · Missing information</h3>{items(r.get('missing_information', []))}

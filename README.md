@@ -21,12 +21,14 @@ and writes a review dossier in which every finding points to an exact, machine-v
 | Model | `gemini-3.7-flash` (fallbacks `gemini-3.6-flash`, `gemini-3.5-flash` only if it is overloaded) |
 | Command | `python run.py <paper folder> --out output` for one paper, or `python run.py --collection <folder with one sub-folder per paper> --out output` for a collection |
 | Main output | `output/report.html` (all dossiers) + one `.md`/`.json` dossier per paper + `collection_summary.md` |
-| Measured time / cost | One paper on its own: 2–5 min (median 3.6 min), ≈ USD 0.18. A collection runs papers in parallel: 5.5 min and USD 0.91 for the 5-paper starter collection (see Run details) |
+| Internet | Needed for the model API and to download open resources the paper cites (GitHub, Zenodo, Figshare, direct data links). `--no-fetch` turns downloads off; `git` is used as a fallback for GitHub if the API is unreachable |
+| Measured time / cost | One paper on its own: 2–5 min (median 3.4 min), ≈ USD 0.20. A collection runs papers in parallel: 5.6 min and USD 0.98 for the 5-paper starter collection (see Run details) |
 
-**Rules 5a–5b.** The only evidence the system uses is the files in each paper's folder; it never searches the web.
-It does not use other people's assessments as findings: an author correction supplied in the folder is shown only
-as context (to know which value is final), and every documented problem comes from the system's own comparison of
-the paper, its tables, data and code. No keys are stored in this repository. The system works for any paper folder in the competition format
+**Rules 5a–5b.** The evidence is the files in each paper's folder plus the data and code resources that the paper
+itself cites (rule 5a-ii); the system never searches the web and never fetches reviews, commentaries or other
+assessments of the paper.
+An author correction supplied in the folder is used to know which value is final and is shown as context;
+every documented problem comes from the system's own comparison of the paper, its tables, data and code. No keys are stored in this repository. The system works for any paper folder in the competition format
 (`paper.pdf`, optional `data/`, `supplements/`, code and README) from any scientific field; it reads PDF, CSV/TSV,
 Excel, R data, Word (.docx), text and code files.
 
@@ -53,14 +55,14 @@ Output (in `output/`):
 | `collection_summary.md/.json` | Cross-paper summary and run details (time, tokens, cost) |
 | `report.html` | **Start here.** One self-contained page with every dossier: colour-coded verdicts, expandable citations, and a "computed vs. reported" table for every analysis check |
 
-Other options: `--provider gemini`, `--model <id>`, `--workers 5` (papers in parallel), `--no-cache`,
+Other options: `--provider gemini`, `--model <id>`, `--workers 5` (papers in parallel), `--no-cache`, `--no-fetch`,
 `--offline` (no model: still produces a valid dossier for every paper, with every claim marked *Cannot be assessed*).
 No web search or external retrieval is used: the only evidence is the supplied collection.
 
 ## How it works
 
 ```
-paper folder ──► 1 INGEST ──► 2 CLAIMS ──► 3 REPRODUCE ──► 4 ASSESS ──► 5 VERIFY CITATIONS ──► 6 DOSSIER
+paper folder ──► 1 INGEST (+ cited resources) ──► 2 CLAIMS ──► 3 REPRODUCE ──► 4 ASSESS ──► 5 VERIFY CITATIONS ──► 6 DOSSIER
                                                                                     │
 all dossiers ─────────────────────────────────────────────────────────► 7 COLLECTION SUMMARY
 ```
@@ -68,6 +70,14 @@ all dossiers ──────────────────────�
 1. **Ingest** (`tracer/ingest.py`). Every file in the folder is read and fingerprinted (SHA-256): PDFs page by page,
    CSV/Excel sheets and R `.rda` objects as raw rows, code and documentation line by line. Each item keeps a stable
    locator: `paper.pdf, p. 4` · `data/x.csv, row 5, column 'n'` · `code/a.R, line 42`.
+1b. **Resources the paper cites** (`tracer/cited.py`, rule 5a-ii). The paper and its folder are scanned for data
+   accessions and repositories (dbGaP, EGA, Synapse, GEO, SRA/ENA, ArrayExpress, PRIDE, Zenodo, Figshare, Dryad,
+   OSF, GitHub, GitLab, direct data-file links), each with a verified location. Controlled-access studies are
+   reported as such; open repositories are downloaded in the background while the claims are extracted (code and
+   data files only, ≤10–25 MB each, ≤60 MB and 75 s per paper; the authors' input data before their result files)
+   and become evidence under `cited/…`, usable by the analysis checks and citable like any other file. Example:
+   the CancerSEEK folder cites the authors' GitHub repository; the system downloads their R scripts and protein
+   datasets (25 files, ~11 s) while skipping 17 MB result dumps.
 2. **Claims** (`prompts.CLAIMS`). The model reads the paper, supplements and published corrections and lists the 4–8
    main claims with their reported values and verbatim quotes.
 3. **Reproduce** (`tracer/reproduce.py`). The model writes up to 10 short Python checks that recompute reported
@@ -105,28 +115,31 @@ model + prompt), so re-runs are reproducible and free.
 ## Dossier structure
 
 1. Summary (≤150 words) · 2. Main claims · 3. Evidence check (verdict + basis + citations per claim) ·
-4. Data and code check (verified / failed / inconclusive / could not be run / not verifiable with supplied material) ·
+4. Data and code check (verified / failed / inconclusive / could not be run / not verifiable with supplied material,
+plus the resources the paper cites and what happened to each) ·
 5. Reporting gaps (5a documented problems, 5b missing information) · 6. Questions for the authors ·
 7. Recommendation with confidence.
 
 ## Run details
 
 Reference run: starter collection (5 papers, 38 files), clean run without cache, MacBook Pro, Python 3.9,
-7 December 2026.
+9 December 2026, with downloads of cited resources enabled.
 
 | Item | Value |
 |---|---|
 | Main model | `gemini-3.7-flash` (Google Gemini API, paid tier) |
-| Fallback models | `gemini-3.6-flash`, `gemini-3.5-flash` (used only when the main model is overloaded; 0 of 22 calls in this run) |
-| Model calls | 22 (≈4 per paper + 1 collection summary) |
-| Tokens | 566,791 input / 129,984 output, of which 78,721 are the model's internal "thinking" tokens (billed as output) |
-| Time per collection | **5.5 min** (332 s wall time; papers are reviewed in parallel) |
-| Time per paper | **2–5 min (median 3.6 min) when one paper is reviewed on its own**; ≈ 66 s per paper when a collection is reviewed, because papers run in parallel |
-| Cost per collection | **≈ USD 0.91** at Google's listed price for `gemini-3.7-flash` (USD 0.75 / 3.75 per million input / output tokens through 31 Dec 2026) |
-| Cost per paper | **≈ USD 0.18** |
+| Fallback models | `gemini-3.6-flash`, `gemini-3.5-flash` (used only when the main model is overloaded; 0 of 20 calls in this run) |
+| Model calls | 20 (≈4 per paper + 1 collection summary) |
+| Tokens | 595,427 input / 141,512 output, of which 85,157 are the model's internal "thinking" tokens (billed as output) |
+| Cited resources | 7 found across the 5 papers; the CancerSEEK authors' GitHub repository downloaded (25 code and data files); dbGaP and Synapse studies reported as controlled access; one third-party tool repository listed, not downloaded |
+| Time per collection | **5.6 min** (336 s wall time; papers are reviewed in parallel) |
+| Time per paper | **2–5 min (median 3.4 min) when one paper is reviewed on its own**; ≈ 67 s per paper when a collection is reviewed, because papers run in parallel |
+| Cost per collection | **≈ USD 0.98** at Google's listed price for `gemini-3.7-flash` (USD 0.75 / 3.75 per million input / output tokens through 31 Dec 2026) |
+| Cost per paper | **≈ USD 0.20** |
+| Results | 29 claims: 27 Verified, 1 Contradicted, 1 Cannot be assessed; 33 of 35 data checks reproduced; 3 unverifiable citations removed |
 | Hardware | Any laptop; no GPU needed |
 
-Across our seven clean test runs the collection took 3.8 to 8.7 minutes, depending mostly on the provider's load.
+Across our clean test runs the collection took 3.8 to 9.0 minutes, depending mostly on the provider's load.
 During an overload episode it took 10.5 min before the automatic fallback models were added, and in another run a
 single stalled call took 6 min; since then every call is capped at 4 min and then retried or sent to a fallback
 model. `collection_summary.json → run` records the exact models, calls, tokens (including thinking tokens), wall time
@@ -173,8 +186,11 @@ recomputable number in the Abstract and Results, but coverage is not guaranteed.
 ## Known limitations
 
 * Figures are read through their captions and the text that describes them; figure images are not analysed.
-* Supplied analysis code is read and cited, and the model writes its own Python re-analysis, but the authors'
-  scripts are not executed (R and other languages may not be installed on the judging machine).
+* Supplied or downloaded analysis code is read and cited, and the model writes its own Python re-analysis, but the
+  authors' scripts are not executed (R and other languages may not be installed on the judging machine).
+* Large public archives (GEO, SRA, ArrayExpress raw data) are identified and cited but not downloaded, and
+  controlled-access studies (dbGaP, EGA, most Synapse data) cannot be obtained; claims that need them are marked
+  *Cannot be assessed* with the resource named.
 * Image-only PDFs without a text layer are not OCR-ed; such a paper gets a fallback dossier marked *Cannot be assessed*.
 * Checks are capped at 10 per paper to keep time and cost predictable.
 
@@ -184,6 +200,7 @@ recomputable number in the Abstract and Results, but coverage is not guaranteed.
 COLLECTION=path/to/AI_Robotix_Hackathon_Papers python tests/test_safety_rules.py
 python tests/test_table_cleaning.py
 COLLECTION=path/to/AI_Robotix_Hackathon_Papers python tests/test_folder_forms.py
+COLLECTION=path/to/AI_Robotix_Hackathon_Papers python tests/test_cited_resources.py
 ```
 Runs the whole pipeline with a simulated model that proposes fabricated quotes, a wrong table row, a failing check and
 an unsupported verdict, and asserts that the safety rules catch all of them. No API key needed.
@@ -199,8 +216,9 @@ temporary folder, with a time limit. Run the system on collections you trust.
   `gemini-3.5-flash` only when the main model is overloaded; optional Anthropic provider (`claude-sonnet-5-5`,
   fallback `claude-haiku-5-5`). Reasoning effort is set per step (low for extraction, medium for analysis).
 * Libraries (all under OSI-approved licenses that allow commercial use): pandas, numpy, scipy, statsmodels,
-  scikit-learn (BSD); lifelines, openpyxl, rapidfuzz, anthropic (MIT); xlrd (BSD); google-genai (Apache-2.0);
-  PyMuPDF and pyreadr (AGPL-3.0). See `requirements.txt`.
+  scikit-learn (BSD); lifelines, openpyxl, rapidfuzz, anthropic, python-docx (MIT); xlrd (BSD); google-genai
+  (Apache-2.0); PyMuPDF and pyreadr (AGPL-3.0). See `requirements.txt`.
+* External data: none of our own. Resources downloaded at run time are only those the reviewed paper cites.
 * No external data is used. No code from other participants was reused.
 * AI assistance: parts of this code were written with the help of an AI coding assistant (Claude, Anthropic),
   under the author's direction and review.

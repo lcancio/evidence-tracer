@@ -7,6 +7,7 @@ scores zero, an honest "cannot be assessed" does not.
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import re
 import time
 import traceback
@@ -14,7 +15,8 @@ from collections import defaultdict
 
 from . import prompts
 from .citations import verify_all
-from .ingest import Paper, render_pdf, render_supplements, render_tables, render_texts
+from .cited import FETCH_BUDGET_S, fetch_resources, find_resources
+from .ingest import Paper, add_cited_files, render_pdf, render_supplements, render_tables, render_texts
 from .llm import LLM
 from .reproduce import run_checks
 
@@ -31,7 +33,20 @@ def _context(paper: Paper) -> dict:
             "paper_text": render_pdf(paper, paper.main_pdf()) if paper.main_pdf() else "(no PDF)",
             "supplements": render_supplements(paper) or "(none)",
             "tables": render_tables(paper) or "(no data files)",
-            "texts": render_texts(paper) or "(none)"}
+            "texts": render_texts(paper) or "(none)",
+            "resources": "(none found)"}
+
+
+def resources_text(resources: list[dict]) -> str:
+    if not resources:
+        return "(the paper and its folder cite no data or code repositories)"
+    out = []
+    for r in resources:
+        where = ", ".join(c.get("locator", "") for c in r.get("citations", [])[:1])
+        files = (" Files: " + ", ".join(r["files"][:15])) if r.get("files") else ""
+        out.append(f"- [{r['type']}] {r['id']}: {r['description']}. Status: {r['status']}"
+                   + (f" ({r['note']})" if r.get("note") else "") + f". Cited at {where or 'n/a'}.{files}")
+    return "\n".join(out)
 
 
 def _normalize_verdict(v: str, rationale: str = "") -> str:
@@ -68,11 +83,26 @@ def _verified(paper, items, log, where, keep_uncited=False):
 
 
 # ---------------------------------------------------------------------------
-def review_paper(paper: Paper, llm: LLM, log_fn=print) -> dict:
+def review_paper(paper: Paper, llm: LLM, log_fn=print, cited_root=None) -> dict:
     t0 = time.time()
     ctx = _context(paper)
     rejected_log: list[dict] = []
     review = {"paper_id": paper.paper_id, "status": "complete", "errors": []}
+
+    # 0) resources the paper cites (rule 5a-ii): found now, downloaded in the background during step 1
+    from concurrent.futures import ThreadPoolExecutor
+    resources = find_resources(paper)
+    fetch_pool, fetch_job = None, None
+    if cited_root is not None and any(r["access"] == "open" for r in resources):
+        paper.extra_root = Path(cited_root) / paper.paper_id
+        fetch_pool = ThreadPoolExecutor(max_workers=1)
+        fetch_job = fetch_pool.submit(fetch_resources, resources, paper.extra_root)
+    else:
+        fetch_resources([r for r in resources if r["access"] != "open"], Path("."))   # only sets statuses
+        for r in resources:
+            if r["access"] == "open" and r["status"] == "listed":
+                r["note"] = "downloads disabled for this run"
+    review["cited_resources"] = resources
 
     # 1) claims ---------------------------------------------------------------
     try:
@@ -93,13 +123,24 @@ def review_paper(paper: Paper, llm: LLM, log_fn=print) -> dict:
     claims_json = json.dumps([{k: c.get(k) for k in ("id", "claim", "reported_values", "citations")} for c in claims],
                              ensure_ascii=False, indent=1)
     log_fn(f"[{paper.paper_id}] {len(claims)} claims")
+    if fetch_job is not None:
+        try:
+            fetch_job.result(timeout=FETCH_BUDGET_S + 60)
+        except Exception as exc:
+            review["errors"].append(f"downloading cited resources failed: {str(exc)[:200]}")
+        fetch_pool.shutdown(wait=False)
+        add_cited_files(paper, [f for r in resources for f in r.get("files", [])])
+        n_files = sum(len(r.get("files", [])) for r in resources)
+        log_fn(f"[{paper.paper_id}] cited resources: {len(resources)} found, {n_files} file(s) downloaded")
+        ctx = _context(paper)
+    ctx["resources"] = resources_text(resources)
 
     # 2) reproduction ---------------------------------------------------------
     checks, not_runnable = [], []
     try:
         plan = llm.json(prompts.SYSTEM, prompts.PLAN.format(**_fmt(**ctx, claims=claims_json)), 12000,
                         f"{paper.paper_id}:plan", effort="medium")
-        checks = run_checks((plan.get("checks") or [])[:12], paper.root)
+        checks = run_checks((plan.get("checks") or [])[:12], paper.root, cited_dir=paper.extra_root)
         not_runnable = plan.get("not_runnable") or []
         failed = [c for c in checks if c["status"] == "error"]
         if failed:
@@ -107,7 +148,7 @@ def review_paper(paper: Paper, llm: LLM, log_fn=print) -> dict:
                 tables=ctx["tables"],
                 failed=json.dumps([{k: c.get(k) for k in ("id", "claim_id", "kind", "description", "code", "error")}
                                    for c in failed], ensure_ascii=False, indent=1)), 10000, f"{paper.paper_id}:repair", effort="low")
-            rerun = {c["id"]: c for c in run_checks(fixed.get("checks") or [], paper.root)}
+            rerun = {c["id"]: c for c in run_checks(fixed.get("checks") or [], paper.root, cited_dir=paper.extra_root)}
             checks = [rerun.get(c["id"], c) if c["status"] == "error" else c for c in checks]
     except Exception as exc:
         review["errors"].append(f"reproduction step failed: {str(exc)[:300]}")
@@ -213,6 +254,20 @@ def _trim_words(text, n):
 
 # ---------------------------------------------------------------------------
 def fallback_review(paper: Paper, reason: str, seconds: float = 0.0) -> dict:
+    try:
+        resources = find_resources(paper)
+        fetch_resources([r for r in resources if r["access"] != "open"], Path("."))
+        for r in resources:
+            if r["access"] == "open":
+                r["note"] = "downloads not attempted in this run"
+    except Exception:
+        resources = []
+    out = _fallback_core(paper, reason, seconds)
+    out["cited_resources"] = resources
+    return out
+
+
+def _fallback_core(paper: Paper, reason: str, seconds: float = 0.0) -> dict:
     """No model available: still return a valid, honest dossier using only verifiable text."""
     main = paper.main_pdf()
     claims = []
@@ -237,11 +292,11 @@ def fallback_review(paper: Paper, reason: str, seconds: float = 0.0) -> dict:
             "rejected_citations": [], "seconds": round(seconds, 1)}
 
 
-def safe_review(paper: Paper, llm: LLM | None, log_fn=print) -> dict:
+def safe_review(paper: Paper, llm: LLM | None, log_fn=print, cited_root=None) -> dict:
     if llm is None:
         return fallback_review(paper, "no model configured (offline mode)")
     try:
-        return review_paper(paper, llm, log_fn)
+        return review_paper(paper, llm, log_fn, cited_root)
     except Exception as exc:
         log_fn(f"[{paper.paper_id}] unexpected error: {exc}\n{traceback.format_exc()[-800:]}")
         return fallback_review(paper, f"unexpected error: {exc}")
@@ -265,7 +320,7 @@ def _table_fingerprints(paper: Paper) -> dict:
     out = {}
     for t in paper.tables:
         try:
-            df = _load_table(str(paper.root / t.file), t.sheet)
+            df = _load_table(str(paper.path(t.file)), t.sheet)
         except Exception:
             continue
         rows = sorted("|".join(str(v).strip().lower() for v in r) for r in df.astype(str).values.tolist())
