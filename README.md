@@ -2,6 +2,8 @@
 
 **An AI reviewer that re-checks scientific papers against their own data and never cites what it cannot find.**
 
+**Video:** https://youtu.be/outbi6ctINE
+
 > **Resumen en español.** Evidence Tracer revisa cada artículo de una colección: lee el PDF, los suplementos, los
 > datos y el código; extrae las afirmaciones principales; rehace con código los cálculos que los datos permiten y los
 > compara con lo que reportan los autores; y escribe un dictamen por artículo en el que cada hallazgo apunta a una
